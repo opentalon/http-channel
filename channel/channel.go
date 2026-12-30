@@ -170,6 +170,12 @@ func (c *Channel) Send(_ context.Context, msg pkg.OutboundMessage) error {
 	if msg.Metadata["_typing"] == "true" {
 		return nil
 	}
+	// Out-of-band frames such as the core's background session.title are
+	// for live channels. Here they would take the single reply slot of the
+	// next turn and the real answer would be dropped as a duplicate.
+	if msg.Metadata["type"] == "session.title" {
+		return nil
+	}
 	v, ok := c.pending.Load(msg.ConversationID)
 	if !ok {
 		// HTTP client already gave up (timeout / disconnect). Not an error.
