@@ -285,3 +285,35 @@ func TestSend_unknownConv(t *testing.T) {
 		t.Errorf("Send returned err: %v", err)
 	}
 }
+
+// A session.title frame from the core's background title pass can arrive
+// while the next turn is waiting; it must not be returned as that turn's reply.
+func TestHandleChat_ignoresSessionTitle(t *testing.T) {
+	ch, inbox, srv := startChannel(t)
+
+	go func() {
+		msg := <-inbox
+		_ = ch.Send(context.Background(), pkg.OutboundMessage{
+			ConversationID: msg.ConversationID,
+			Metadata:       map[string]string{"type": "session.title", "title": "Some title"},
+		})
+		_ = ch.Send(context.Background(), pkg.OutboundMessage{
+			ConversationID: msg.ConversationID,
+			Content:        "the real answer",
+		})
+	}()
+
+	req, _ := http.NewRequest("POST", srv.URL, strings.NewReader(`{"content":"hi"}`))
+	req.Header.Set("Authorization", "Bearer tok-xyz")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	var out outboundFrame
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.Content != "the real answer" {
+		t.Errorf("content = %q, want the real answer", out.Content)
+	}
+}
